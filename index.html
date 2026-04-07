@@ -1,0 +1,380 @@
+import React, { useState, useEffect } from "react";
+
+/** * PROFESSIONAL TYPES 
+ * Defines the structure of our data to prevent bugs
+ */
+interface QuestionRow {
+  qno: number;
+  selected: string | null;
+  status: "right" | "wrong" | null;
+  correct: string | null;
+}
+
+interface SetSummary {
+  name: string;
+  totalQuestions: number;
+  attempted: number;
+  score: number;
+}
+
+const OPTION_LABELS = ["A", "B", "C", "D"];
+const STORAGE_PREFIX = "SSC_TRACKER_";
+
+/**
+ * HELPER FUNCTIONS
+ * Separating logic from the UI components
+ */
+const storage = {
+  getSetKeys: (): string[] => {
+    try {
+      const raw = localStorage.getItem(`${STORAGE_PREFIX}all_sets`);
+      return raw ? JSON.parse(raw) : [];
+    } catch { return []; }
+  },
+  
+  saveSet: (name: string, data: QuestionRow[]) => {
+    localStorage.setItem(`${STORAGE_PREFIX}set_${name}`, JSON.stringify(data));
+    const keys = storage.getSetKeys();
+    if (!keys.includes(name)) {
+      localStorage.setItem(`${STORAGE_PREFIX}all_sets`, JSON.stringify([...keys, name]));
+    }
+  },
+
+  loadSet: (name: string): QuestionRow[] | null => {
+    try {
+      const raw = localStorage.getItem(`${STORAGE_PREFIX}set_${name}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch { return null; }
+  },
+
+  deleteSet: (name: string) => {
+    localStorage.removeItem(`${STORAGE_PREFIX}set_${name}`);
+    const updated = storage.getSetKeys().filter(k => k !== name);
+    localStorage.setItem(`${STORAGE_PREFIX}all_sets`, JSON.stringify(updated));
+  }
+};
+
+export default function SSCTracker() {
+  const [view, setView] = useState<"home" | "sheet">("home");
+  const [allSets, setAllSets] = useState<string[]>([]);
+  const [newSetName, setNewSetName] = useState("");
+  const [newSetCount, setNewSetCount] = useState<number>(25);
+  const [activeSetName, setActiveSetName] = useState<string>("");
+  const [rows, setRows] = useState<QuestionRow[]>([]);
+  const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    setAllSets(storage.getSetKeys());
+  }, []);
+
+  const handleCreateSet = () => {
+    if (!newSetName.trim()) return;
+    const name = newSetName.trim();
+    const newRows: QuestionRow[] = Array.from({ length: newSetCount }, (_, i) => ({
+      qno: i + 1,
+      selected: null,
+      status: null,
+      correct: null,
+    }));
+    
+    storage.saveSet(name, newRows);
+    setAllSets(storage.getSetKeys());
+    setActiveSetName(name);
+    setRows(newRows);
+    setView("sheet");
+    setNewSetName("");
+  };
+
+  const updateRow = (idx: number, field: keyof QuestionRow, value: any) => {
+    setIsSaving(true);
+    const updated = rows.map((r, i) => i === idx ? { ...r, [field]: value } : r);
+    setRows(updated);
+    storage.saveSet(activeSetName, updated);
+    // Visual feedback for saving
+    setTimeout(() => setIsSaving(false), 300);
+  };
+
+  // Stats calculation
+  const attempted = rows.filter(r => r.status !== null).length;
+  const score = rows.filter(r => r.status === "right").length;
+
+  return (
+    <div style={containerStyle}>
+      {/* Header Bar */}
+      <header style={headerStyle}>
+        <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+          {view === "sheet" && (
+            <button onClick={() => setView("home")} style={backButtonStyle}>←</button>
+          )}
+          <h1 style={titleStyle}>SSC CGL Tracker</h1>
+        </div>
+        {view === "sheet" && (
+          <span style={statusBadge(isSaving)}>
+            {isSaving ? "Saving..." : "Saved"}
+          </span>
+        )}
+      </header>
+
+      <main style={{ padding: "20px", maxWidth: "800px", margin: "0 auto" }}>
+        {view === "home" ? (
+          <section>
+            <div style={cardStyle}>
+              <h2 style={cardTitleStyle}>New Practice Set</h2>
+              <div style={inputGroupStyle}>
+                <div style={{ flex: 2 }}>
+                  <label style={labelStyle}>Set Name</label>
+                  <input 
+                    style={inputStyle} 
+                    placeholder="e.g. Reasoning Mock 1" 
+                    value={newSetName}
+                    onChange={e => setNewSetName(e.target.value)}
+                  />
+                </div>
+                <div style={{ flex: 1 }}>
+                  <label style={labelStyle}>Questions</label>
+                  <input 
+                    type="number" 
+                    inputMode="numeric"
+                    style={inputStyle} 
+                    value={newSetCount}
+                    onChange={e => setNewSetCount(Number(e.target.value))}
+                  />
+                </div>
+                <button onClick={handleCreateSet} style={primaryBtnStyle}>Start</button>
+              </div>
+            </div>
+
+            <h2 style={{ ...cardTitleStyle, marginTop: "30px" }}>Recent History</h2>
+            {allSets.length === 0 ? (
+              <p style={{ color: "#666", textAlign: "center" }}>No sets saved yet.</p>
+            ) : (
+              allSets.map(name => (
+                <div key={name} style={historyItemStyle}>
+                  <div onClick={() => {
+                    const data = storage.loadSet(name);
+                    if (data) { setRows(data); setActiveSetName(name); setView("sheet"); }
+                  }} style={{ flex: 1, cursor: "pointer" }}>
+                    <div style={{ fontWeight: "600" }}>{name}</div>
+                  </div>
+                  <button 
+                    onClick={() => { if(confirm("Delete?")) { storage.deleteSet(name); setAllSets(storage.getSetKeys()); } }}
+                    style={deleteBtnStyle}
+                  >Delete</button>
+                </div>
+              ))
+            )}
+          </section>
+        ) : (
+          <section>
+            <div style={statsContainer}>
+              <div style={statBox("#f5c518")}><span>Total</span>{rows.length}</div>
+              <div style={statBox("#4caf50")}><span>Score</span>{score}</div>
+              <div style={statBox("#64b5f6")}><span>Left</span>{rows.length - attempted}</div>
+            </div>
+
+            <div style={tableWrapper}>
+              <table style={tableStyle}>
+                <thead>
+                  <tr>
+                    <th style={thStyle}>Q</th>
+                    <th style={thStyle}>Answer</th>
+                    <th style={thStyle}>Result</th>
+                    <th style={thStyle}>Correct</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((row, idx) => (
+                    <tr key={idx} style={trStyle(row.status)}>
+                      <td style={tdStyle}>{row.qno}</td>
+                      <td style={tdStyle}>
+                        <div style={optionRow}>
+                          {OPTION_LABELS.map(opt => (
+                            <button 
+                              key={opt}
+                              onClick={() => updateRow(idx, "selected", row.selected === opt ? null : opt)}
+                              style={optBtnStyle(row.selected === opt)}
+                            >{opt}</button>
+                          ))}
+                        </div>
+                      </td>
+                      <td style={tdStyle}>
+                         <div style={optionRow}>
+                            <button onClick={() => updateRow(idx, "status", "right")} style={checkBtn(row.status === "right", true)}>✓</button>
+                            <button onClick={() => updateRow(idx, "status", "wrong")} style={checkBtn(row.status === "wrong", false)}>✗</button>
+                         </div>
+                      </td>
+                      <td style={tdStyle}>
+                        {row.status === "wrong" && (
+                          <div style={optionRow}>
+                            {OPTION_LABELS.map(opt => (
+                              <button 
+                                key={opt}
+                                onClick={() => updateRow(idx, "correct", opt)}
+                                style={correctOptBtn(row.correct === opt)}
+                              >{opt}</button>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
+
+/**
+ * PROFESSIONAL STYLING (JS-IN-CSS)
+ */
+const containerStyle: React.CSSProperties = {
+  minHeight: "100vh",
+  backgroundColor: "#121212",
+  color: "#E0E0E0",
+  fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+};
+
+const headerStyle: React.CSSProperties = {
+  backgroundColor: "#1E1E1E",
+  padding: "16px 20px",
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  borderBottom: "1px solid #333",
+  position: "sticky",
+  top: 0,
+  zIndex: 10,
+};
+
+const titleStyle = { margin: 0, fontSize: "1.2rem", color: "#f5c518" };
+
+const backButtonStyle = {
+  background: "none",
+  border: "none",
+  color: "#f5c518",
+  fontSize: "1.5rem",
+  cursor: "pointer",
+};
+
+const statusBadge = (saving: boolean): React.CSSProperties => ({
+  fontSize: "0.75rem",
+  padding: "4px 8px",
+  borderRadius: "4px",
+  backgroundColor: saving ? "#333" : "#1b5e20",
+  color: saving ? "#aaa" : "#81c784",
+});
+
+const cardStyle = {
+  backgroundColor: "#1E1E1E",
+  borderRadius: "12px",
+  padding: "20px",
+  border: "1px solid #333",
+};
+
+const cardTitleStyle = { margin: "0 0 16px 0", fontSize: "1rem", color: "#f5c518" };
+
+const inputGroupStyle = { display: "flex", gap: "10px", alignItems: "flex-end" };
+
+const labelStyle = { display: "block", fontSize: "0.7rem", color: "#888", marginBottom: "4px", textTransform: "uppercase" as const };
+
+const inputStyle = {
+  width: "100%",
+  backgroundColor: "#2C2C2C",
+  border: "1px solid #444",
+  borderRadius: "6px",
+  padding: "10px",
+  color: "#fff",
+  boxSizing: "border-box" as const,
+};
+
+const primaryBtnStyle = {
+  backgroundColor: "#f5c518",
+  color: "#000",
+  border: "none",
+  borderRadius: "6px",
+  padding: "10px 20px",
+  fontWeight: "bold",
+  cursor: "pointer",
+};
+
+const historyItemStyle = {
+  display: "flex",
+  justifyContent: "space-between",
+  alignItems: "center",
+  padding: "12px 16px",
+  backgroundColor: "#1E1E1E",
+  borderRadius: "8px",
+  marginBottom: "8px",
+  border: "1px solid #333",
+};
+
+const deleteBtnStyle = {
+  backgroundColor: "transparent",
+  border: "1px solid #ff5252",
+  color: "#ff5252",
+  padding: "4px 8px",
+  borderRadius: "4px",
+  fontSize: "0.7rem",
+  cursor: "pointer",
+};
+
+const statsContainer = { display: "flex", gap: "10px", marginBottom: "20px" };
+
+const statBox = (color: string): React.CSSProperties => ({
+  flex: 1,
+  backgroundColor: "#1E1E1E",
+  padding: "12px",
+  borderRadius: "8px",
+  textAlign: "center",
+  fontSize: "1.2rem",
+  fontWeight: "bold",
+  color: color,
+  border: `1px solid ${color}33`,
+  display: "flex",
+  flexDirection: "column",
+});
+
+const tableWrapper = { overflowX: "auto" as const, backgroundColor: "#1E1E1E", borderRadius: "8px" };
+const tableStyle = { width: "100%", borderCollapse: "collapse" as const };
+const thStyle = { padding: "12px", textAlign: "left" as const, fontSize: "0.7rem", color: "#888", borderBottom: "1px solid #333" };
+const tdStyle = { padding: "12px", borderBottom: "1px solid #222" };
+const trStyle = (status: any): React.CSSProperties => ({
+  backgroundColor: status === "right" ? "#1b5e2011" : status === "wrong" ? "#b71c1c11" : "transparent"
+});
+
+const optionRow = { display: "flex", gap: "4px" };
+
+const optBtnStyle = (active: boolean): React.CSSProperties => ({
+  width: "28px",
+  height: "28px",
+  borderRadius: "50%",
+  border: active ? "none" : "1px solid #444",
+  backgroundColor: active ? "#f5c518" : "transparent",
+  color: active ? "#000" : "#ccc",
+  fontSize: "0.7rem",
+  cursor: "pointer",
+});
+
+const correctOptBtn = (active: boolean): React.CSSProperties => ({
+  width: "24px",
+  height: "24px",
+  borderRadius: "4px",
+  border: active ? "none" : "1px solid #4caf50",
+  backgroundColor: active ? "#4caf50" : "transparent",
+  color: active ? "#fff" : "#4caf50",
+  fontSize: "0.6rem",
+  cursor: "pointer",
+});
+
+const checkBtn = (active: boolean, isRight: boolean): React.CSSProperties => ({
+  padding: "4px 10px",
+  borderRadius: "4px",
+  border: "none",
+  backgroundColor: active ? (isRight ? "#4caf50" : "#f44336") : "#333",
+  color: active ? "#fff" : "#666",
+  cursor: "pointer",
+});
